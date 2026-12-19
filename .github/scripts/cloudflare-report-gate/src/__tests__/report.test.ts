@@ -61,48 +61,113 @@ describe("Cloudflare Security Audit sample summary", () => {
     return body;
   }
 
-  it("explains a passing suite with expected blocks and omits invalid report data", async () => {
+  it("separates sample outcomes from confirmed severity counts and folds the detail", async () => {
     const body = await summarize(report);
-    expect(body).toContain("Cloudflare Security Audit (sample tests) - PASS");
-    expect(body).toContain("not findings about the PR code");
-    expect(body).toContain("| 3 | 1 | 1 | 1 | 0 | 0 |");
-    expect(body).toContain("Needs validation: **1**");
-    expect(body).toContain("Rejected: **1**");
-    expect(body).toContain("rejected 4 unusable reports");
-    expect(body).toContain("high | `POLICY_BLOCKED` | `POLICY_BLOCKED`");
-    expect(body).toContain("malformed | `INVALID_REPORT` | `INVALID_REPORT`");
+    const [overview, ids, decisions] = body.split("<details>");
+    expect(overview).toContain(
+      "✅ PASS · Cloudflare Security Audit (sample tests)",
+    );
+    expect(overview).toContain("9/9 decisions matched expectations");
+    expect(overview).toContain("No PR code was audited");
+    expect(overview).toContain(
+      "2 allowed · ⚠️ 1 warning · 🛑 2 blocked · 📄 4 report errors",
+    );
+    expect(overview).toContain("3 confirmed findings");
+    expect(overview).toContain("🔴 Critical | 1 | `██────`");
+    expect(overview).toContain("🟠 High | 1 | `██────`");
+    expect(overview).toContain("🟡 Medium | 1 | `██────`");
+    expect(overview).toContain("🔵 Low | 0 | `──────`");
+    expect(overview).toContain("ℹ️ Informational | 0 | `──────`");
+    expect(overview).toContain("Needs validation: 1");
+    expect(overview).toContain("Rejected: 1");
+    expect(overview).not.toContain("SAMPLE-");
+    expect(ids?.match(/SAMPLE-[a-f0-9]{12}/g)).toHaveLength(3);
+    expect(decisions).toContain("✅ High | **Block → Block**");
+    expect(decisions).toContain(
+      "✅ Malformed | **Error → Error** · Invalid report format",
+    );
     expect(body).toContain("actions/runs/123/attempts/2");
-    expect(body).toContain("`aaaaaaa`");
-    expect(body.match(/SAMPLE-[a-f0-9]{12}/g)).toHaveLength(3);
+    expect(body.indexOf("Commit `aaaaaaa`")).toBeGreaterThan(
+      body.lastIndexOf("</details>"),
+    );
     expect(body).not.toMatch(/fixture-|sample\.txt|Synthetic high record/);
   });
 
-  it("calls out an unexpected pass instead of treating it as a clean sample", async () => {
+  it("leads with unexpected decisions, including different report errors", async () => {
     const cases = report.cases.map((row) =>
-      row.sample === "high" ? { ...row, actual: "PASS" } : row,
+      row.sample === "high"
+        ? { ...row, actual: "PASS" }
+        : row.sample === "wrong-commit"
+          ? { ...row, actual: "MISSING_REPORT" }
+          : row,
     );
     const body = await summarize({ ...report, cases }, "failure");
-    expect(body).toContain("sample tests) - FAIL");
-    expect(body).toContain("high: expected `POLICY_BLOCKED`, got `PASS`");
+    expect(body.split("### 📊")[0]).toContain(
+      "High: expected Block, observed Allow.",
+    );
+    expect(body).toContain("❌ FAIL");
+    expect(body).toContain("7/9 decisions matched");
+    expect(body).toContain("3 allowed · ⚠️ 1 warning · 🛑 1 blocked");
+    const rows = body.split("\n").filter((line) => /^\| [❌✅]/u.test(line));
+    expect(rows[0]).toContain("❌ High | **Block → Allow**");
+    expect(rows[1]).toContain(
+      "❌ Wrong commit | **Wrong commit → Missing report**",
+    );
+    expect(rows[2]).toContain("✅ Clean");
+  });
+
+  it("does not turn matching sample decisions into a pass after a test failure", async () => {
+    const body = await summarize(report, "failure");
+    expect(body).toContain("❌ FAIL");
+    expect(body).toContain("Build or tests failed.");
+    expect(body).toContain("9/9 sample decisions matched");
+  });
+
+  it("distinguishes valid zero counts from missing data and omits empty IDs", async () => {
+    const counts = { ...report.counts, critical: 0, high: 0, medium: 0 };
+    const cases = report.cases.map((row) =>
+      row.actual === "POLICY_BLOCKED" ? { ...row, actual: "PASS" } : row,
+    );
+    const body = await summarize({ cases, counts, findings: [] }, "failure");
+    expect(body).toContain("0 confirmed findings");
+    expect(body.match(/`──────`/g)).toHaveLength(5);
+    expect(body).not.toContain("Sample IDs");
+    expect(body).not.toContain("unavailable");
+  });
+
+  it("shows tiny nonzero shares, caps large bars and counts omitted IDs", async () => {
+    const extra = ["000000000001", "000000000002"].map((id) => ({
+      id: `SAMPLE-${id}`,
+      severity: "low",
+    }));
+    const body = await summarize({
+      ...report,
+      counts: { ...report.counts, low: 995, informational: 2 },
+      findings: [...report.findings, ...extra],
+    });
+    expect(body).toContain("Critical | 1 | `▏─────`");
+    expect(body).toContain("Low | 995 | `██████`");
+    expect(body).toContain("5 shown, 995 more");
+    expect(body.match(/SAMPLE-[a-f0-9]{12}/g)).toHaveLength(5);
   });
 
   it("withholds partial totals when a required sample cannot be evaluated", async () => {
     const unavailable = collectSamples(__dirname);
     const body = await summarize(unavailable, "failure", "samples");
-    expect(body).toContain("clean: expected `PASS`, got `INVALID_MANIFEST`");
+    expect(body).toContain("Clean: expected Allow, observed Invalid manifest");
     expect(body).toContain("Sample totals unavailable");
-    expect(body).not.toContain("| Critical |");
+    expect(body).not.toContain("| Severity |");
   });
 
   it("does not turn a setup failure or unsafe output into zero findings", async () => {
     const body = await summarize(undefined, "failure", "setup");
     expect(body).toContain("Setup failed.");
-    expect(body).not.toContain("| Critical |");
+    expect(body).not.toMatch(/Severity|decisions matched|Sample outcomes/);
     const unsafe = await summarize({
       ...report,
       findings: report.findings.map((f) => ({ ...f, id: "@private-input" })),
     });
-    expect(unsafe).toContain("totals are unavailable");
+    expect(unsafe).toContain("Sample results unavailable");
     expect(unsafe).not.toContain("@private-input");
   });
 });

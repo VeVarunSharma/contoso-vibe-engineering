@@ -99,39 +99,56 @@ jobs:
             const sha = context.payload.pull_request.head.sha;
             const link = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
             const passed = process.env.RESULT === 'success';
-            const lines = [
-              `## ${passed ? ':white_check_mark:' : ':x:'} Cloudflare Security Audit (sample tests) - ${passed ? 'PASS' : 'FAIL'}`,
-              '**Synthetic reports only. These are not findings about the PR code.**',
-              `Head: \`${sha.slice(0, 7)}\` | [Actions run](${link})`,
-            ];
+            const lines = [`## ${passed ? '✅ PASS' : '❌ FAIL'} · Cloudflare Security Audit (sample tests)`];
+            const notice = '🧪 **Synthetic reports only.** No PR code was audited.';
             const phases = { setup: 'Setup failed.', tests: 'Build or tests failed.', samples: 'Sample evaluation failed.' };
             const failure = Object.hasOwn(phases, process.env.PHASE) ? phases[process.env.PHASE] : 'Evaluation failed.';
-            const levels = ['critical', 'high', 'medium', 'low', 'informational'];
+            const severity = {
+              critical: '🔴 Critical', high: '🟠 High', medium: '🟡 Medium',
+              low: '🔵 Low', informational: 'ℹ️ Informational',
+            };
+            const levels = Object.keys(severity);
             const expected = {
               clean: 'PASS', medium: 'PASS', unresolved: 'WARN', high: 'POLICY_BLOCKED', critical: 'POLICY_BLOCKED',
               missing: 'MISSING_REPORT', malformed: 'INVALID_REPORT', incomplete: 'INCOMPLETE_REPORT', 'wrong-commit': 'WRONG_COMMIT',
             };
             const names = Object.keys(expected);
-            const reasons = {
-              PASS: 'No confirmed High or Critical findings.',
-              WARN: 'Unresolved findings warn without blocking.',
-              POLICY_BLOCKED: 'Confirmed High or Critical findings block.',
-              MISSING_REPORT: 'Report missing.',
-              INVALID_REPORT: 'Report did not validate.',
-              INCOMPLETE_REPORT: 'Report marked incomplete.',
-              WRONG_COMMIT: 'Report belongs to another commit.',
-              INVALID_MANIFEST: 'Invalid sample metadata.',
-              DIGEST_MISMATCH: 'Report digest mismatch.',
-              VALIDATOR_UNAVAILABLE: 'Validator unavailable.',
-              INVALID_SAMPLE: 'Unsupported sample.',
+            const decisions = {
+              PASS: ['Allow', 'No blocking findings'],
+              WARN: ['Warn', 'Needs validation'],
+              POLICY_BLOCKED: ['Block', 'High or Critical finding'],
+              MISSING_REPORT: ['Missing report', 'Report missing'],
+              INVALID_REPORT: ['Invalid report', 'Invalid report format'],
+              INCOMPLETE_REPORT: ['Incomplete report', 'Report not complete'],
+              WRONG_COMMIT: ['Wrong commit', 'Commit did not match'],
+              INVALID_MANIFEST: ['Invalid manifest', 'Invalid sample metadata'],
+              DIGEST_MISMATCH: ['Wrong digest', 'Report digest did not match'],
+              VALIDATOR_UNAVAILABLE: ['No validator', 'Validator unavailable'],
+              INVALID_SAMPLE: ['Invalid sample', 'Unsupported sample'],
             };
 
+            const isError = code => !['PASS', 'WARN', 'POLICY_BLOCKED'].includes(code);
+            const sampleLabel = name => name[0].toUpperCase() + name.slice(1).replace('-', ' ');
+            const details = (title, table) => `<details>\n<summary>${title}</summary>\n\n${table}\n\n</details>`;
             const total = counts => levels.reduce((sum, key) => sum + counts[key], 0);
+            function bar(count, confirmed) {
+              const filled = confirmed ? Math.round(6 * count / confirmed) : 0;
+              if (count && !filled) return '▏─────';
+              return '█'.repeat(filled) + '─'.repeat(6 - filled);
+            }
+            function decisionRow({ sample, expected, actual }) {
+              const match = expected === actual;
+              const comparison = match && isError(actual)
+                ? 'Error → Error'
+                : `${decisions[expected][0]} → ${decisions[actual][0]}`;
+              return `| ${match ? '✅' : '❌'} ${sampleLabel(sample)} | **${comparison}** · ${decisions[actual][1]} |`;
+            }
+
             // Never insert report prose or unrecognized labels into public Markdown.
             function valid({ cases, counts, findings }) {
               return Array.isArray(cases) && cases.length === names.length &&
                 cases.every((row, i) => row?.sample === names[i] && row.expected === expected[row.sample] &&
-                  typeof row.actual === 'string' && Object.hasOwn(reasons, row.actual)) &&
+                  typeof row.actual === 'string' && Object.hasOwn(decisions, row.actual)) &&
                 [...levels, 'unresolved', 'rejected'].every(key =>
                   Number.isSafeInteger(counts?.[key]) && counts[key] >= 0 && counts[key] <= names.length * 1000) &&
                 Array.isArray(findings) && findings.length === Math.min(5, total(counts)) &&
@@ -145,43 +162,58 @@ jobs:
               core.warning('Could not parse the sample report.');
             }
             if (!data || !valid(data)) {
-              lines.push(`**Why:** ${passed ? 'The test job passed.' : failure} Sample totals are unavailable. See the run for details.`);
+              lines.push(`**${passed ? 'The test job passed.' : failure}**`, notice,
+                '⚠️ **Sample results unavailable.** See the Actions run for details.');
               core.warning('No complete, validated sample summary is available.');
             } else {
               const { cases, counts, findings } = data;
-              const mismatch = cases.find(row => row.actual !== row.expected);
-              const confirmed = total(counts);
-              const validDecisions = ['PASS', 'WARN', 'POLICY_BLOCKED'];
-              const errors = cases.filter(row => !validDecisions.includes(row.actual)).length;
-              let why = failure;
-              if (mismatch) {
-                why = `${mismatch.sample}: expected \`${mismatch.expected}\`, got \`${mismatch.actual}\`.`;
-              } else if (passed) {
-                why = `All ${cases.length} samples behaved as expected. The gate blocked High and Critical, warned on unresolved findings and rejected ${errors} unusable reports.`;
-              }
-              lines.push(`**Why:** ${why}`);
-              if (cases.some(row => validDecisions.includes(row.expected) && !validDecisions.includes(row.actual))) {
-                lines.push('Sample totals unavailable: an expected report could not be evaluated.');
+              const mismatches = cases.filter(row => row.actual !== row.expected);
+              const matches = cases.filter(row => row.actual === row.expected);
+              const score = `${matches.length}/${cases.length}`;
+              if (mismatches.length) {
+                const first = mismatches[0];
+                lines.push(`**${sampleLabel(first.sample)}: expected ${decisions[first.expected][0]}, observed ${decisions[first.actual][0]}.** ${score} decisions matched.`);
+              } else if (!passed) {
+                lines.push(`**${failure}** ${score} sample decisions matched.`);
               } else {
+                lines.push(`**${score} decisions matched expectations.** The gate blocked the High and Critical samples and rejected invalid reports.`);
+              }
+              const count = code => cases.filter(row => row.actual === code).length;
+              const warnings = count('WARN');
+              const errors = cases.filter(row => isError(row.actual)).length;
+              lines.push(notice, [
+                '**Sample outcomes**',
+                `🟢 ${count('PASS')} allowed`,
+                `⚠️ ${warnings} warning${warnings === 1 ? '' : 's'}`,
+                `🛑 ${count('POLICY_BLOCKED')} blocked`,
+                `📄 ${errors} report error${errors === 1 ? '' : 's'}`,
+              ].join(' · '));
+              if (cases.some(row => !isError(row.expected) && isError(row.actual))) {
+                lines.push('⚠️ **Sample totals unavailable.** An expected report could not be evaluated.');
+              } else {
+                const confirmed = total(counts);
                 lines.push(
-                  '| Confirmed findings | Critical | High | Medium | Low | Informational |\n' +
-                  '| ---: | ---: | ---: | ---: | ---: | ---: |\n' +
-                  `| ${confirmed} | ${levels.map(key => counts[key]).join(' | ')} |`,
-                  `Needs validation: **${counts.unresolved}** (warning) | Rejected: **${counts.rejected}** (ignored)`,
+                  `### 📊 ${confirmed} confirmed finding${confirmed === 1 ? '' : 's'}`,
+                  '| Severity | Count | Share |\n| --- | ---: | --- |\n' +
+                    levels.map(key => `| ${severity[key]} | ${counts[key]} | \`${bar(counts[key], confirmed)}\` |`).join('\n'),
+                  `⚠️ Needs validation: ${counts.unresolved} · ⏭️ Rejected: ${counts.rejected}`,
                 );
                 if (findings.length) {
                   const more = confirmed - findings.length;
-                  lines.push('**Sample IDs:** ' + findings.map(f => `\`${f.id}\` (${f.severity})`).join(', ') +
-                    (more > 0 ? ` and ${more} more` : ''));
+                  lines.push(details(
+                    `🔎 Sample IDs by severity (${findings.length}${more ? ` shown, ${more} more` : ''})`,
+                    '| Severity | Sample ID |\n| --- | --- |\n' +
+                      findings.map(f => `| ${severity[f.severity]} | \`${f.id}\` |`).join('\n'),
+                  ));
                 }
               }
-              lines.push(
-                '<details><summary>Per-sample decisions</summary>',
-                '| Sample | Expected | Observed | Why |\n| --- | --- | --- | --- |\n' +
-                cases.map(row => `| ${row.sample} | \`${row.expected}\` | \`${row.actual}\` | ${reasons[row.actual]} |`).join('\n'),
-                '</details>',
-              );
+              lines.push(details(
+                `📋 Sample decisions (${score} matched)`,
+                '| Sample | Expected → observed |\n| --- | --- |\n' +
+                  [...mismatches, ...matches].map(decisionRow).join('\n'),
+              ));
             }
+            lines.push(`Commit \`${sha.slice(0, 7)}\` · [View Actions run](${link})`);
             const body = lines.join('\n\n');
             await core.summary.addRaw(body).write();
             core.setOutput('body', body);

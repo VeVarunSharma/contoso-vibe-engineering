@@ -10,20 +10,27 @@ diff touches this package, its workflow, the shared TypeScript base config,
 root `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml`.
 
 On same-repository PRs, GitHub Actions updates one **Conversation** comment
-on pass and fail. It shows the head commit, run link and reason. Expand
-**Per-sample decisions** to compare expected and observed results. Forks and
-Dependabot get the same report in the Actions summary only. A comment delivery
-failure produces a warning, not a different gate result.
+on pass and fail. Forks and Dependabot get the same report in the Actions
+summary only. A comment delivery failure produces a warning, not a different
+gate result.
 
 **PASS** means the tests succeeded and the samples behaved as expected. That
 includes blocking High and Critical samples and rejecting unusable reports.
 **FAIL** means setup, build, tests or a sample decision failed. Unavailable
 results are not zero findings. This is not a required security check.
 
-Only validated, confirmed sample records count toward Critical, High, Medium,
-Low and Informational totals. Unresolved and rejected records are separate.
-The report lists up to five opaque `SAMPLE-` IDs, highest severity first.
-These are shortened hashes of sample fingerprints, not CVEs or PR findings.
+**Sample outcomes** counts reports: allowed, warned, blocked or invalid.
+The score counts decisions that matched expectations, not reports allowed.
+Expand **Sample decisions** to compare expected and observed results,
+with mismatches first.
+
+**Confirmed findings** counts individual confirmed sample records. Each
+six-cell bar shows that severity's approximate share of the total; the
+number is exact. A sliver marks a small nonzero share. Unresolved and
+rejected records are separate from report errors. Expand **Sample IDs by
+severity** for up to five shortened fingerprint hashes, highest severity
+first. These are not CVEs or PR findings. The footer links to the run for
+the displayed head commit.
 
 ## Run one sample manually
 
