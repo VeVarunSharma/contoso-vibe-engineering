@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -41,11 +42,21 @@ describe("sample gate CLI", () => {
     "%s: expect exit %i, %s (%s)",
     (sample, code, outcome, detail) => {
       const summaryFile = join(scratch, "summary");
+      const output = join(scratch, "output");
       const run = spawnSync(process.execPath, [cli, sample], {
         encoding: "utf8",
-        env: { ...process.env, GITHUB_STEP_SUMMARY: summaryFile },
+        env: {
+          ...process.env,
+          GITHUB_STEP_SUMMARY: summaryFile,
+          GITHUB_OUTPUT: output,
+        },
       });
       expect(run.status).toBe(code);
+      if (code === 2) expect(existsSync(output)).toBe(false);
+      else
+        expect(readFileSync(output, "utf8")).toBe(
+          `validated-sample=${sample}\n`,
+        );
       const summary = readFileSync(summaryFile, "utf8");
       expect(summary).toBe(run.stdout);
       expect(summary).toContain(`SAMPLE: ${outcome}`);

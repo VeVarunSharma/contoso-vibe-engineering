@@ -39,4 +39,9 @@ if (result.outcome === "REPORT_ERROR") {
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY)
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+if (process.env.GITHUB_OUTPUT && result.outcome !== "REPORT_ERROR")
+  appendFileSync(
+    process.env.GITHUB_OUTPUT,
+    `validated-sample=${result.sample}\n`,
+  );
 process.exitCode = EXIT_CODES[result.outcome];

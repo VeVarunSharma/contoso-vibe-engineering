@@ -1,0 +1,19 @@
+name: Cloudflare Security Audit - Export SARIF
+description: Convert a completed six-phase findings report to a local SARIF 2.1.0 file without uploading it.
+inputs:
+  findings-file:
+    description: Path to one findings.json file in the caller's workspace.
+    required: true
+  manifest-file:
+    description: Optional production manifest in the workspace. Without it, the export is local-only.
+    required: false
+outputs:
+  sarif-file:
+    description: Absolute path to the new cloudflare.sarif in the runner's temporary directory.
+  sarif-sha256:
+    description: SHA-256 of the unarchived SARIF file.
+  result-count:
+    description: Number of confirmed results exported, regardless of severity.
+runs:
+  using: node24
+  main: ../../scripts/cloudflare-report-gate/action/exportSarif.js

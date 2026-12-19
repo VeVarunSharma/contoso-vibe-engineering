@@ -1,2 +1,4 @@
 samples/** text eol=lf
+action/** text eol=lf linguist-generated
 vendor/cloudflare/** text eol=lf linguist-vendored
+vendor/oasis/** text eol=lf linguist-vendored
