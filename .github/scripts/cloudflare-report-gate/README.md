@@ -1,9 +1,20 @@
 # Cloudflare report gate (samples)
 
-This manual job checks a **synthetic report**, not the security of a commit. It
-does not start an agent, inspect application code, or block merges or deployments.
+Both modes use **synthetic reports**. Neither runs an audit of the PR's code.
 
-## Run a sample
+## Find the PR result
+
+Under **Checks**, look for **Cloudflare report gate (sample tests)**. It runs
+when a PR to `main` is opened, reopened or updated, including drafts, if the
+diff touches this package, its workflow, the shared TypeScript base config,
+root `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml`.
+
+**Green** means the CLI returned the expected decisions, including blocking
+High and Critical samples. **Red** means a test or setup step failed. Open
+the job log for each sample's expected exit code and the failed assertion.
+This is not a required security check.
+
+## Run one sample manually
 
 Once the [workflow](../../workflows/cloudflare-report-gate-samples.yml) is on
 `main`, open **Actions > Cloudflare report gate (samples) > Run workflow**.

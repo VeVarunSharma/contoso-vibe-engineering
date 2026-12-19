@@ -1,6 +1,15 @@
 name: Cloudflare report gate (samples)
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/scripts/cloudflare-report-gate/**"
+      - ".github/workflows/cloudflare-report-gate-samples.yml"
+      - "packages/typescript-config/base.json"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
   workflow_dispatch:
     inputs:
       sample:
@@ -21,14 +30,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cloudflare-report-gate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   evaluate:
-    name: Cloudflare report gate (samples)
+    name: ${{ github.event_name == 'pull_request' && 'Cloudflare report gate (sample tests)' || 'Cloudflare report gate (samples)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Require the default branch
-        if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+      - name: Require the default branch for manual samples
+        if: github.event_name == 'workflow_dispatch' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
         run: |
           echo "::error::Run the sample gate from the default branch."
           exit 2
@@ -42,9 +55,23 @@ jobs:
           cache: pnpm
       - name: Install gate dependencies
         run: pnpm --filter @workspace/cloudflare-report-gate... install --frozen-lockfile --ignore-scripts
+      - name: Test pass, warning, block and report-error decisions
+        if: github.event_name == 'pull_request'
+        run: pnpm --filter @workspace/cloudflare-report-gate test --runInBand --verbose
+      - name: Summarize the PR check
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          {
+            echo '### Cloudflare report gate (sample tests): ${{ job.status }}'
+            echo
+            echo 'These tests use synthetic reports, not an audit of the PR code.'
+            echo 'Expected: clean and Medium pass, unresolved warns, High and Critical block, and invalid reports fail separately.'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Build the report gate
+        if: github.event_name == 'workflow_dispatch'
         run: pnpm --filter @workspace/cloudflare-report-gate build
       - name: Evaluate the sample
+        if: github.event_name == 'workflow_dispatch'
         env:
           SAMPLE: ${{ inputs.sample }}
         run: node .github/scripts/cloudflare-report-gate/dist/cli.js "$SAMPLE"

@@ -38,7 +38,7 @@ describe("sample gate CLI", () => {
     ["wrong-commit", 2, "REPORT_ERROR", "WRONG_COMMIT"],
     ["../not-a-sample", 2, "REPORT_ERROR", "INVALID_SAMPLE"],
   ] as const)(
-    "evaluates %s without printing report content",
+    "%s: expect exit %i, %s (%s)",
     (sample, code, outcome, detail) => {
       const summaryFile = join(scratch, "summary");
       const run = spawnSync(process.execPath, [cli, sample], {
