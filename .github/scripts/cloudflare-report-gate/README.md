@@ -6,8 +6,8 @@ Both modes use **synthetic reports**. Neither runs an audit of the PR's code.
 
 Under **Checks**, look for **Cloudflare Security Audit (sample tests)**. It runs
 when a PR to `main` is opened, reopened or updated, including drafts, if the
-diff touches this package, its workflow, the shared TypeScript base config,
-root `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml`.
+diff touches this package, the SARIF export action, either workflow, the shared
+TypeScript base config, root `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml`.
 
 On same-repository PRs, GitHub Actions updates one **Conversation** comment
 on pass and fail. Forks and Dependabot get the same report in the Actions
@@ -40,6 +40,12 @@ Select `main`, choose one sample and run it. Compare the job result and `SAMPLE`
 summary with the table below. **Cloudflare Security Audit (manual sample)**
 never comments on PRs. The failure cases should produce **red runs**.
 
+Select **Save a downloadable sample SARIF** to export just the chosen
+fixture. This defaults to off. A valid High or Critical sample still
+produces a one-day Actions artifact while failing the gate. An invalid
+report produces no artifact. Neither this workflow nor its PR tests
+publish to GitHub Code Scanning.
+
 | Sample                       | Job  | CLI exit | Expected result                                                                |
 | ---------------------------- | ---- | -------- | ------------------------------------------------------------------------------ |
 | `clean`                      | Pass | 0        | Complete, matching empty report                                                |
@@ -66,6 +72,17 @@ $LASTEXITCODE
 
 Use `pnpm --filter @workspace/cloudflare-report-gate test --runInBand` to check
 all cases locally. The test suite expects the failing samples to exit nonzero.
+
+## Reuse the exporter
+
+See [export-only and optional GHAS examples](../../actions/cloudflare-export-sarif/README.md).
+The exporter is built from TypeScript and uses only Node built-ins and
+the pinned validator at runtime. Regenerate the versioned `action/` files
+with `pnpm --filter @workspace/cloudflare-report-gate build:action` after
+source edits. CI compares them to a clean build and exercises the action
+without publishing. Tests use the [pinned OASIS schema](vendor/oasis/NOTICE)
+offline and mock artifact and GHAS operations. Use actionlint 1.7.8 or newer
+for Node 24 action metadata.
 
 ## Report contract
 
