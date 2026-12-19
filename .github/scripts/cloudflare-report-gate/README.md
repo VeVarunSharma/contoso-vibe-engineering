@@ -1,25 +1,37 @@
-# Cloudflare report gate (samples)
+# Cloudflare Security Audit
 
 Both modes use **synthetic reports**. Neither runs an audit of the PR's code.
 
 ## Find the PR result
 
-Under **Checks**, look for **Cloudflare report gate (sample tests)**. It runs
+Under **Checks**, look for **Cloudflare Security Audit (sample tests)**. It runs
 when a PR to `main` is opened, reopened or updated, including drafts, if the
 diff touches this package, its workflow, the shared TypeScript base config,
 root `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml`.
 
-**Green** means the CLI returned the expected decisions, including blocking
-High and Critical samples. **Red** means a test or setup step failed. Open
-the job log for each sample's expected exit code and the failed assertion.
-This is not a required security check.
+On same-repository PRs, GitHub Actions updates one **Conversation** comment
+on pass and fail. It shows the head commit, run link and reason. Expand
+**Per-sample decisions** to compare expected and observed results. Forks and
+Dependabot get the same report in the Actions summary only. A comment delivery
+failure produces a warning, not a different gate result.
+
+**PASS** means the tests succeeded and the samples behaved as expected. That
+includes blocking High and Critical samples and rejecting unusable reports.
+**FAIL** means setup, build, tests or a sample decision failed. Unavailable
+results are not zero findings. This is not a required security check.
+
+Only validated, confirmed sample records count toward Critical, High, Medium,
+Low and Informational totals. Unresolved and rejected records are separate.
+The report lists up to five opaque `SAMPLE-` IDs, highest severity first.
+These are shortened hashes of sample fingerprints, not CVEs or PR findings.
 
 ## Run one sample manually
 
 Once the [workflow](../../workflows/cloudflare-report-gate-samples.yml) is on
-`main`, open **Actions > Cloudflare report gate (samples) > Run workflow**.
+`main`, open **Actions > Cloudflare Security Audit > Run workflow**.
 Select `main`, choose one sample and run it. Compare the job result and `SAMPLE`
-summary with the table below. The failure cases should produce **red runs**.
+summary with the table below. **Cloudflare Security Audit (manual sample)**
+never comments on PRs. The failure cases should produce **red runs**.
 
 | Sample                       | Job  | CLI exit | Expected result                                                                |
 | ---------------------------- | ---- | -------- | ------------------------------------------------------------------------------ |

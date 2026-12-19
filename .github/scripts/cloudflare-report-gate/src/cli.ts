@@ -1,20 +1,33 @@
 import { appendFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { evaluateSample } from "./gate.js";
 
 const EXIT_CODES = { PASS: 0, POLICY_BLOCKED: 1, REPORT_ERROR: 2 };
-const result = evaluateSample(
-  process.argv.slice(2),
-  fileURLToPath(new URL("../samples/", import.meta.url)),
-);
+const result = evaluateSample(process.argv.slice(2));
 
-let summary = `### SAMPLE: ${result.outcome}\n\n`;
+let summary = `### Cloudflare Security Audit (manual sample) - SAMPLE: ${result.outcome}\n\nSample data only. This is not an audit of PR code.\n\n`;
 if (result.outcome === "REPORT_ERROR") {
   summary += `Report error: ${result.reason}`;
   console.error(`::error::Sample report error: ${result.reason}`);
 } else {
-  const { confirmed, high, critical, unresolved, rejected } = result.counts;
-  summary += `Confirmed: ${confirmed} (High: ${high}, Critical: ${critical}). Needs validation: ${unresolved}. Rejected: ${rejected}.`;
+  const {
+    confirmed,
+    critical,
+    high,
+    medium,
+    low,
+    informational,
+    unresolved,
+    rejected,
+  } = result.counts;
+  summary +=
+    result.outcome === "POLICY_BLOCKED"
+      ? "Blocked: at least one confirmed High or Critical sample finding."
+      : "Passed: no confirmed High or Critical sample findings.";
+  summary += `\n\nConfirmed: ${confirmed} (Critical: ${critical}, High: ${high}, Medium: ${medium}, Low: ${low}, Informational: ${informational}). Needs validation: ${unresolved}. Rejected: ${rejected}.`;
+  for (const finding of result.findings)
+    summary += `\n\n\`${finding.id}\` - ${finding.severity}`;
+  if (confirmed > result.findings.length)
+    summary += `\n\n${confirmed - result.findings.length} more confirmed.`;
   if (unresolved > 0)
     console.warn(
       `::warning::Sample findings needing validation: ${unresolved}`,

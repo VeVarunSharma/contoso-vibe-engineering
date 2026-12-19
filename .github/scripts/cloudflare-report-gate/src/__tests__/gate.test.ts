@@ -81,6 +81,38 @@ describe("report validation and policy", () => {
     });
   });
 
+  it("counts lower severities and keeps only the five highest opaque IDs", () => {
+    const [record] = high;
+    if (!record) throw new Error("Missing High fixture");
+    const scores = ["informational", "low", "medium", "high", "low", "medium"];
+    const input = scores.map((overall_severity, index) => ({
+      ...record,
+      fingerprint: `private-sample-${index}`,
+      severity: { ...record.severity, overall_severity },
+    }));
+    const result = evaluate(JSON.stringify(input));
+    if (result.outcome === "REPORT_ERROR") throw new Error(result.reason);
+    expect(result.counts).toMatchObject({
+      confirmed: 6,
+      critical: 0,
+      high: 1,
+      medium: 2,
+      low: 2,
+      informational: 1,
+    });
+    expect(result.findings.map((f) => f.severity)).toEqual([
+      "high",
+      "medium",
+      "medium",
+      "low",
+      "low",
+    ]);
+    for (const finding of result.findings)
+      expect(finding.id).toMatch(/^SAMPLE-[a-f0-9]{12}$/);
+    expect(JSON.stringify(result)).not.toContain("private-sample");
+    expect(evaluateSample(["clean"], scratch)).toEqual(result);
+  });
+
   it.each([
     ["truncated JSON", "["],
     ["other report formats", '{"findings":[]}'],

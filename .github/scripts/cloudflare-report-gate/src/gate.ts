@@ -8,8 +8,16 @@ import { z } from "zod";
 const VALIDATOR = fileURLToPath(
   new URL("../vendor/cloudflare/validate-findings.cjs", import.meta.url),
 );
+const SAMPLES_DIR = fileURLToPath(new URL("../samples/", import.meta.url));
 const SAMPLE_SHA = "1".repeat(40);
-const sampleName = z.enum([
+export const SEVERITIES = [
+  "critical",
+  "high",
+  "medium",
+  "low",
+  "informational",
+] as const;
+export const sampleName = z.enum([
   "clean",
   "medium",
   "unresolved",
@@ -20,6 +28,21 @@ const sampleName = z.enum([
   "incomplete",
   "wrong-commit",
 ]);
+
+export interface SampleFinding {
+  id: string;
+  severity: (typeof SEVERITIES)[number];
+}
+
+export function topFindings(findings: SampleFinding[]) {
+  return findings
+    .sort(
+      (a, b) =>
+        SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, 5);
+}
 
 const manifestSchema = z.strictObject({
   schemaRevision: z.literal("ff8913ca900023b4b50b7d0db54fb9c321d7d29f"),
@@ -39,15 +62,8 @@ const policyFields = z.array(
   z.discriminatedUnion("verdict", [
     z.object({
       verdict: z.literal("confirmed"),
-      severity: z.object({
-        overall_severity: z.enum([
-          "informational",
-          "low",
-          "medium",
-          "high",
-          "critical",
-        ]),
-      }),
+      fingerprint: z.string(),
+      severity: z.object({ overall_severity: z.enum(SEVERITIES) }),
     }),
     z.object({ verdict: z.enum(["needs_validation", "rejected"]) }),
   ]),
@@ -76,7 +92,7 @@ function parseJson(bytes: Buffer): unknown {
   }
 }
 
-export function evaluateSample(args: string[], samplesDir: string) {
+export function evaluateSample(args: string[], samplesDir = SAMPLES_DIR) {
   const input = z.tuple([sampleName]).safeParse(args);
   if (!input.success) return reportError("INVALID_SAMPLE");
   const [sample] = input.data;
@@ -110,16 +126,24 @@ export function evaluateSample(args: string[], samplesDir: string) {
 
   const counts = {
     confirmed: 0,
-    high: 0,
     critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+    informational: 0,
     unresolved: 0,
     rejected: 0,
   };
+  const confirmed: SampleFinding[] = [];
   for (const finding of findings.data) {
     if (finding.verdict === "confirmed") {
       counts.confirmed++;
       const severity = finding.severity.overall_severity;
-      if (severity === "high" || severity === "critical") counts[severity]++;
+      counts[severity]++;
+      const digest = createHash("sha256")
+        .update(finding.fingerprint)
+        .digest("hex");
+      confirmed.push({ id: `SAMPLE-${digest.slice(0, 12)}`, severity });
     } else if (finding.verdict === "needs_validation") {
       counts.unresolved++;
     } else {
@@ -129,5 +153,6 @@ export function evaluateSample(args: string[], samplesDir: string) {
   return {
     outcome: counts.high + counts.critical > 0 ? "POLICY_BLOCKED" : "PASS",
     counts,
+    findings: topFindings(confirmed),
   } as const;
 }

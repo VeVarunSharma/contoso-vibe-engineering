@@ -10,7 +10,7 @@ export default [
     rules: {
       "turbo/no-undeclared-env-vars": [
         "error",
-        { allowList: ["GITHUB_STEP_SUMMARY"] },
+        { allowList: ["GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT"] },
       ],
     },
   },
