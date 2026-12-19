@@ -1,0 +1,7 @@
+[
+  {
+    "verdict": "confirmed",
+    "title": "Synthetic record missing required fields",
+    "severity": { "overall_severity": "high" }
+  }
+]

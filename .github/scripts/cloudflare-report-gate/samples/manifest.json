@@ -1,0 +1,51 @@
+{
+  "schemaRevision": "ff8913ca900023b4b50b7d0db54fb9c321d7d29f",
+  "repository": "example/report-samples",
+  "reports": {
+    "clean": {
+      "subjectSha": "1111111111111111111111111111111111111111",
+      "complete": true,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    "medium": {
+      "subjectSha": "1111111111111111111111111111111111111111",
+      "complete": true,
+      "sha256": "65b744c945be5dd8556473e3dbbfef639e7644c38ee57273a9597b6850d7c235"
+    },
+    "unresolved": {
+      "subjectSha": "1111111111111111111111111111111111111111",
+      "complete": true,
+      "sha256": "6002a8bd627472bf89ff053441b39c2fba9da40f074d8719c440a2960c60aa01"
+    },
+    "high": {
+      "subjectSha": "1111111111111111111111111111111111111111",
+      "complete": true,
+      "sha256": "29dfa8d485b74f1f08ad551f37db696e6a7a5c9c5e4c0d24bf6db1d4de630eea"
+    },
+    "critical": {
+      "subjectSha": "1111111111111111111111111111111111111111",
+      "complete": true,
+      "sha256": "c057c862a6c49492eb358a76f26063cec19b4c2428c48062ec8e7fc446e76283"
+    },
+    "missing": {
+      "subjectSha": "1111111111111111111111111111111111111111",
+      "complete": true,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    "malformed": {
+      "subjectSha": "1111111111111111111111111111111111111111",
+      "complete": true,
+      "sha256": "0acce205f62e516c8c555a5b65ad7fc3668e4a476da0f408e2de4e5752f726b9"
+    },
+    "incomplete": {
+      "subjectSha": "1111111111111111111111111111111111111111",
+      "complete": false,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    "wrong-commit": {
+      "subjectSha": "2222222222222222222222222222222222222222",
+      "complete": true,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    }
+  }
+}
