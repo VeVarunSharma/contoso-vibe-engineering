@@ -3,6 +3,10 @@
   "ui": "tui",
   "globalEnv": ["ALERT_WEBHOOK_URL", "LOG_LEVEL", "NODE_ENV"],
   "tasks": {
+    "@workspace/cloudflare-report-gate#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
     "@workspace/dark-factory#build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]

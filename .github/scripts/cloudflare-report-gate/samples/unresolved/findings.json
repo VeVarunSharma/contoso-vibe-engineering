@@ -1,0 +1,17 @@
+[
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "fixture-unresolved",
+    "title": "Synthetic unresolved record",
+    "description": "Warn without blocking.",
+    "claimed_root_cause": "Sample data only.",
+    "trace": [
+      { "kind": "entrypoint", "file": "sample.txt", "line": 1, "scope": "fixture", "description": "Placeholder." }
+    ],
+    "evidence": [
+      { "file": "sample.txt", "line": 1, "description": "Placeholder." }
+    ],
+    "blockers": ["Synthetic unresolved condition."],
+    "validation_plan": { "local": "No action for this sample." }
+  }
+]

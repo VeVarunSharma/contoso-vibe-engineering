@@ -1,0 +1,30 @@
+[
+  {
+    "verdict": "confirmed",
+    "fingerprint": "fixture-critical",
+    "title": "Synthetic critical record",
+    "description": "Above the blocking threshold.",
+    "root_cause": "Sample data only.",
+    "intended_behavior": "Block the sample gate.",
+    "trace": [
+      { "kind": "entrypoint", "file": "sample.txt", "line": 1, "scope": "fixture", "description": "Placeholder." }
+    ],
+    "evidence": [
+      { "file": "sample.txt", "line": 1, "description": "Placeholder." }
+    ],
+    "conditions": [],
+    "execution": {
+      "attacker_perspective": "Not applicable to sample data.",
+      "payloads": ["placeholder"],
+      "instructions": ["No action."],
+      "observed_result": "Synthetic result."
+    },
+    "remediation": { "strategy": "No action." },
+    "severity": {
+      "likelihood": { "score": "critical", "reason": "Sample rating." },
+      "impact": { "score": "critical", "reason": "Sample rating." },
+      "overall_severity": "critical"
+    },
+    "confidence": { "score": "high", "reason": "Sample rating." }
+  }
+]

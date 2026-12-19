@@ -1,0 +1,44 @@
+[
+  {
+    "verdict": "confirmed",
+    "fingerprint": "fixture-medium",
+    "title": "Synthetic medium record",
+    "description": "Below the blocking threshold.",
+    "root_cause": "Sample data only.",
+    "intended_behavior": "Pass the sample gate.",
+    "trace": [
+      { "kind": "entrypoint", "file": "sample.txt", "line": 1, "scope": "fixture", "description": "Placeholder." }
+    ],
+    "evidence": [
+      { "file": "sample.txt", "line": 1, "description": "Placeholder." }
+    ],
+    "conditions": [],
+    "execution": {
+      "attacker_perspective": "Not applicable to sample data.",
+      "payloads": ["placeholder"],
+      "instructions": ["No action."],
+      "observed_result": "Synthetic result."
+    },
+    "remediation": { "strategy": "No action." },
+    "severity": {
+      "likelihood": { "score": "low", "reason": "Sample rating." },
+      "impact": { "score": "high", "reason": "Sample rating." },
+      "overall_severity": "medium"
+    },
+    "confidence": { "score": "high", "reason": "Sample rating." }
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "fixture-rejected",
+    "title": "Synthetic rejected record",
+    "description": "Excluded from the blocking count.",
+    "claimed_root_cause": "Sample data only.",
+    "trace": [
+      { "kind": "entrypoint", "file": "sample.txt", "line": 2, "scope": "fixture", "description": "Placeholder." }
+    ],
+    "evidence": [
+      { "file": "sample.txt", "line": 2, "description": "Placeholder." }
+    ],
+    "reason": "Synthetic rejection."
+  }
+]

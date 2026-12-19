@@ -1,0 +1,9 @@
+{
+  "extends": "@workspace/typescript-config/base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["node", "jest"],
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"]
+}

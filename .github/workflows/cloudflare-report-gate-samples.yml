@@ -1,0 +1,321 @@
+name: Cloudflare Security Audit
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/actions/cloudflare-export-sarif/**"
+      - ".github/scripts/cloudflare-report-gate/**"
+      - ".github/workflows/cloudflare-publish-sarif.yml"
+      - ".github/workflows/cloudflare-report-gate-samples.yml"
+      - "packages/typescript-config/base.json"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: Synthetic report to evaluate (not a commit audit)
+        required: true
+        type: choice
+        options:
+          - clean
+          - medium
+          - unresolved
+          - high
+          - critical
+          - missing
+          - malformed
+          - incomplete
+          - wrong-commit
+      export-sarif:
+        description: Save a downloadable sample SARIF (never send to code scanning)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-report-gate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  evaluate:
+    name: ${{ github.event_name == 'pull_request' && 'Cloudflare Security Audit (sample tests)' || 'Cloudflare Security Audit (manual sample)' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      samples: ${{ steps.samples.outputs.samples }}
+      phase: ${{ steps.install.outcome != 'success' && 'setup' || steps.tests.outcome != 'success' && 'tests' || 'samples' }}
+    steps:
+      - name: Require the default branch for manual samples
+        if: github.event_name == 'workflow_dispatch' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          echo "::error::Run the sample gate from the default branch."
+          exit 2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install gate dependencies
+        id: install
+        run: pnpm --filter @workspace/cloudflare-report-gate... install --frozen-lockfile --ignore-scripts
+      - name: Test pass, warning, block and report-error decisions
+        id: tests
+        if: github.event_name == 'pull_request'
+        run: pnpm --filter @workspace/cloudflare-report-gate test --runInBand --verbose
+      - name: Verify the packaged exporter matches its TypeScript source
+        if: github.event_name == 'pull_request'
+        run: |
+          pnpm --filter @workspace/cloudflare-report-gate exec tsc -p tsconfig.action.json --outDir "$RUNNER_TEMP/export-action"
+          diff -ru .github/scripts/cloudflare-report-gate/action "$RUNNER_TEMP/export-action"
+      - name: Smoke-test the local action without uploading
+        if: github.event_name == 'pull_request'
+        uses: ./.github/actions/cloudflare-export-sarif
+        with:
+          findings-file: .github/scripts/cloudflare-report-gate/samples/high/findings.json
+      - name: Collect sample decisions
+        id: samples
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.install.outcome == 'success' }}
+        run: node .github/scripts/cloudflare-report-gate/dist/report.js
+      - name: Build the report gate
+        if: github.event_name == 'workflow_dispatch'
+        run: pnpm --filter @workspace/cloudflare-report-gate build
+      - name: Evaluate the sample
+        id: gate
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SAMPLE: ${{ inputs.sample }}
+        run: node .github/scripts/cloudflare-report-gate/dist/cli.js "$SAMPLE"
+      - name: Export a valid sample even when policy blocks it
+        id: export
+        if: >-
+          ${{
+            !cancelled() && github.event_name == 'workflow_dispatch' &&
+            inputs.export-sarif && steps.gate.outputs.validated-sample != ''
+          }}
+        uses: ./.github/actions/cloudflare-export-sarif
+        with:
+          findings-file: .github/scripts/cloudflare-report-gate/samples/${{ steps.gate.outputs.validated-sample }}/findings.json
+      - name: Save the synthetic SARIF for download
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && steps.export.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cloudflare-sample-${{ steps.gate.outputs.validated-sample }}-${{ github.run_attempt }}
+          path: ${{ steps.export.outputs.sarif-file }}
+          if-no-files-found: error
+          retention-days: 1
+
+  summary:
+    name: Summarize synthetic reports
+    needs: evaluate
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      body: ${{ steps.render.outputs.body }}
+    steps:
+      - name: Render sample results without checking out PR code
+        id: render
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SAMPLES: ${{ needs.evaluate.outputs.samples }}
+          RESULT: ${{ needs.evaluate.result }}
+          PHASE: ${{ needs.evaluate.outputs.phase }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const sha = context.payload.pull_request.head.sha;
+            const link = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
+            const passed = process.env.RESULT === 'success';
+            const lines = [`## ${passed ? '✅ PASS' : '❌ FAIL'} · Cloudflare Security Audit (sample tests)`];
+            const notice = '🧪 **Synthetic reports only.** No PR code was audited.';
+            const phases = { setup: 'Setup failed.', tests: 'Build or tests failed.', samples: 'Sample evaluation failed.' };
+            const failure = Object.hasOwn(phases, process.env.PHASE) ? phases[process.env.PHASE] : 'Evaluation failed.';
+            const severity = {
+              critical: '🔴 Critical', high: '🟠 High', medium: '🟡 Medium',
+              low: '🔵 Low', informational: 'ℹ️ Informational',
+            };
+            const levels = Object.keys(severity);
+            const expected = {
+              clean: 'PASS', medium: 'PASS', unresolved: 'WARN', high: 'POLICY_BLOCKED', critical: 'POLICY_BLOCKED',
+              missing: 'MISSING_REPORT', malformed: 'INVALID_REPORT', incomplete: 'INCOMPLETE_REPORT', 'wrong-commit': 'WRONG_COMMIT',
+            };
+            const names = Object.keys(expected);
+            const decisions = {
+              PASS: ['Allow', 'No blocking findings'],
+              WARN: ['Warn', 'Needs validation'],
+              POLICY_BLOCKED: ['Block', 'High or Critical finding'],
+              MISSING_REPORT: ['Missing report', 'Report missing'],
+              INVALID_REPORT: ['Invalid report', 'Invalid report format'],
+              INCOMPLETE_REPORT: ['Incomplete report', 'Report not complete'],
+              WRONG_COMMIT: ['Wrong commit', 'Commit did not match'],
+              INVALID_MANIFEST: ['Invalid manifest', 'Invalid sample metadata'],
+              DIGEST_MISMATCH: ['Wrong digest', 'Report digest did not match'],
+              VALIDATOR_UNAVAILABLE: ['No validator', 'Validator unavailable'],
+              INVALID_SAMPLE: ['Invalid sample', 'Unsupported sample'],
+            };
+
+            const isError = code => !['PASS', 'WARN', 'POLICY_BLOCKED'].includes(code);
+            const sampleLabel = name => name[0].toUpperCase() + name.slice(1).replace('-', ' ');
+            const details = (title, table) => `<details>\n<summary>${title}</summary>\n\n${table}\n\n</details>`;
+            const total = counts => levels.reduce((sum, key) => sum + counts[key], 0);
+            function bar(count, confirmed) {
+              const filled = confirmed ? Math.round(6 * count / confirmed) : 0;
+              if (count && !filled) return '▏─────';
+              return '█'.repeat(filled) + '─'.repeat(6 - filled);
+            }
+            function decisionRow({ sample, expected, actual }) {
+              const match = expected === actual;
+              const comparison = match && isError(actual)
+                ? 'Error → Error'
+                : `${decisions[expected][0]} → ${decisions[actual][0]}`;
+              return `| ${match ? '✅' : '❌'} ${sampleLabel(sample)} | **${comparison}** · ${decisions[actual][1]} |`;
+            }
+
+            // Never insert report prose or unrecognized labels into public Markdown.
+            function valid({ cases, counts, findings }) {
+              return Array.isArray(cases) && cases.length === names.length &&
+                cases.every((row, i) => row?.sample === names[i] && row.expected === expected[row.sample] &&
+                  typeof row.actual === 'string' && Object.hasOwn(decisions, row.actual)) &&
+                [...levels, 'unresolved', 'rejected'].every(key =>
+                  Number.isSafeInteger(counts?.[key]) && counts[key] >= 0 && counts[key] <= names.length * 1000) &&
+                Array.isArray(findings) && findings.length === Math.min(5, total(counts)) &&
+                findings.every(f => typeof f?.id === 'string' && /^SAMPLE-[0-9a-f]{12}$/.test(f.id) && levels.includes(f.severity));
+            }
+            let data;
+            try {
+              data = JSON.parse(process.env.SAMPLES || 'null');
+            } catch (error) {
+              if (!(error instanceof SyntaxError)) throw error;
+              core.warning('Could not parse the sample report.');
+            }
+            if (!data || !valid(data)) {
+              lines.push(`**${passed ? 'The test job passed.' : failure}**`, notice,
+                '⚠️ **Sample results unavailable.** See the Actions run for details.');
+              core.warning('No complete, validated sample summary is available.');
+            } else {
+              const { cases, counts, findings } = data;
+              const mismatches = cases.filter(row => row.actual !== row.expected);
+              const matches = cases.filter(row => row.actual === row.expected);
+              const score = `${matches.length}/${cases.length}`;
+              if (mismatches.length) {
+                const first = mismatches[0];
+                lines.push(`**${sampleLabel(first.sample)}: expected ${decisions[first.expected][0]}, observed ${decisions[first.actual][0]}.** ${score} decisions matched.`);
+              } else if (!passed) {
+                lines.push(`**${failure}** ${score} sample decisions matched.`);
+              } else {
+                lines.push(`**${score} decisions matched expectations.** The gate blocked the High and Critical samples and rejected invalid reports.`);
+              }
+              const count = code => cases.filter(row => row.actual === code).length;
+              const warnings = count('WARN');
+              const errors = cases.filter(row => isError(row.actual)).length;
+              lines.push(notice, [
+                '**Sample outcomes**',
+                `🟢 ${count('PASS')} allowed`,
+                `⚠️ ${warnings} warning${warnings === 1 ? '' : 's'}`,
+                `🛑 ${count('POLICY_BLOCKED')} blocked`,
+                `📄 ${errors} report error${errors === 1 ? '' : 's'}`,
+              ].join(' · '));
+              if (cases.some(row => !isError(row.expected) && isError(row.actual))) {
+                lines.push('⚠️ **Sample totals unavailable.** An expected report could not be evaluated.');
+              } else {
+                const confirmed = total(counts);
+                lines.push(
+                  `### 📊 ${confirmed} confirmed finding${confirmed === 1 ? '' : 's'}`,
+                  '| Severity | Count | Share |\n| --- | ---: | --- |\n' +
+                    levels.map(key => `| ${severity[key]} | ${counts[key]} | \`${bar(counts[key], confirmed)}\` |`).join('\n'),
+                  `⚠️ Needs validation: ${counts.unresolved} · ⏭️ Rejected: ${counts.rejected}`,
+                );
+                if (findings.length) {
+                  const more = confirmed - findings.length;
+                  lines.push(details(
+                    `🔎 Sample IDs by severity (${findings.length}${more ? ` shown, ${more} more` : ''})`,
+                    '| Severity | Sample ID |\n| --- | --- |\n' +
+                      findings.map(f => `| ${severity[f.severity]} | \`${f.id}\` |`).join('\n'),
+                  ));
+                }
+              }
+              lines.push(details(
+                `📋 Sample decisions (${score} matched)`,
+                '| Sample | Expected → observed |\n| --- | --- |\n' +
+                  [...mismatches, ...matches].map(decisionRow).join('\n'),
+              ));
+            }
+            lines.push(`Commit \`${sha.slice(0, 7)}\` · [View Actions run](${link})`);
+            const body = lines.join('\n\n');
+            await core.summary.addRaw(body).write();
+            core.setOutput('body', body);
+
+  publish:
+    name: Update the sample report comment
+    needs: [evaluate, summary]
+    if: >-
+      ${{
+        !cancelled() && github.event_name == 'pull_request' &&
+        needs.summary.result == 'success' &&
+        (needs.evaluate.result == 'success' || needs.evaluate.result == 'failure') &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]' &&
+        github.actor != 'dependabot[bot]'
+      }}
+    permissions:
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Update one Actions-owned conversation comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REPORT: ${{ needs.summary.outputs.body }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const marker = '<!-- cloudflare-security-audit:samples:v1 -->';
+            const attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+            const order = `<!-- run:${context.runNumber}:${attempt} -->`;
+            if (!process.env.REPORT) {
+              core.warning('Sample report missing. Check the Actions summary.');
+              return;
+            }
+            const body = `${marker}\n${order}\n${process.env.REPORT}`;
+            function deliveryWarning(error) {
+              const status = Number.isInteger(error?.status) ? ` (HTTP ${error.status})` : '';
+              core.warning(`Could not publish the sample report${status}. See the Actions summary.`);
+            }
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: pr.number, per_page: 100,
+            }).catch(deliveryWarning);
+            if (!comments) return;
+            const matches = comments.filter(c =>
+              c.user?.id === 41898282 && c.user.login === 'github-actions[bot]' &&
+              c.user.type === 'Bot' && c.body?.split(/\r?\n/, 1)[0] === marker);
+            if (matches.length > 1) {
+              core.warning('Multiple Actions-owned sample reports found. No comments changed.');
+              return;
+            }
+            const existing = matches[0];
+            if (existing) {
+              if (existing.body === body) return;
+              const previous = /^<!-- run:(\d+):(\d+) -->$/.exec(existing.body.split(/\r?\n/)[1]);
+              if (!previous) {
+                core.warning('Cannot determine the previous report run. No comments changed.');
+                return;
+              }
+              if (Number(previous[1]) > context.runNumber ||
+                  (Number(previous[1]) === context.runNumber && Number(previous[2]) >= attempt)) return;
+            }
+            const current = await github.rest.pulls.get({ owner, repo, pull_number: pr.number }).catch(deliveryWarning);
+            if (!current || current.data.state !== 'open' || current.data.head.sha !== pr.head.sha) return;
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body }).catch(deliveryWarning);
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body }).catch(deliveryWarning);
+            }
